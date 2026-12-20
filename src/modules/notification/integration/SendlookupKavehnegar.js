@@ -10,7 +10,7 @@ async function sendOtp(receptor, code) {
       params: {
         receptor,
         token: code,
-        template: "postbank", // نام قالب تایید شده شما در پنل
+        template: "parandstock", // نام قالب تایید شده شما در پنل
       },
     });
     return response.data;
