@@ -1,0 +1,173 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+model admins {
+  id            Int          @id @default(autoincrement())
+  username      String       @unique(map: "username") @db.VarChar(50)
+  password_hash String       @db.VarChar(255)
+  full_name     String       @db.VarChar(100)
+  role          admins_role  @default(staff)
+  is_active     Boolean      @default(true)
+  created_at    DateTime?    @default(now()) @db.Timestamp(0)
+  updated_at    DateTime?    @default(now()) @db.Timestamp(0)
+  deliveries    deliveries[]
+
+  @@index([is_active], map: "idx_is_active")
+  @@index([role], map: "idx_role")
+  @@index([username], map: "idx_username")
+}
+
+model organizations {
+  id            Int             @id @default(autoincrement())
+  name          String          @db.VarChar(150)
+  region        String          @db.VarChar(100)
+  is_active     Boolean         @default(true)
+  current_round Int             @default(1)
+  created_at    DateTime?       @default(now()) @db.Timestamp(0)
+  updated_at    DateTime?       @default(now()) @db.Timestamp(0)
+  daily_reports daily_reports[]
+  products      products[]
+  requests      requests[]
+
+  @@index([current_round], map: "idx_current_round")
+  @@index([is_active], map: "idx_is_active")
+  @@index([name], map: "idx_name")
+  @@index([region], map: "idx_region")
+}
+
+model otp_codes {
+  id         Int       @id @default(autoincrement())
+  phone      String    @db.VarChar(15)
+  code       String    @db.VarChar(6)
+  expires_at DateTime  @db.Timestamp(0)
+  is_used    Boolean   @default(false)
+  attempts   Int       @default(0) @db.TinyInt
+  created_at DateTime? @default(now()) @db.Timestamp(0)
+
+  @@index([expires_at], map: "idx_expires_at")
+  @@index([is_used], map: "idx_is_used")
+  @@index([phone], map: "idx_phone")
+}
+
+model users {
+  id            Int        @id @default(autoincrement())
+  phone         String     @unique(map: "phone") @db.VarChar(15)
+  full_name     String     @db.VarChar(100)
+  national_code String     @unique(map: "national_code") @db.Char(10)
+  created_at    DateTime?  @default(now()) @db.Timestamp(0)
+  updated_at    DateTime?  @default(now()) @db.Timestamp(0)
+  requests      requests[]
+
+  @@index([national_code], map: "idx_national_code")
+  @@index([phone], map: "idx_phone")
+}
+
+model daily_reports {
+  id              Int           @id @default(autoincrement())
+  organization_id Int
+  report_date     DateTime      @db.Date
+  total_delivered Int           @default(0)
+  total_remaining Int           @default(0)
+  total_requests  Int           @default(0)
+  defective_count Int           @default(0)
+  missing_count   Int           @default(0)
+  returned_count  Int           @default(0)
+  created_at      DateTime?     @default(now()) @db.Timestamp(0)
+  organizations   organizations @relation(fields: [organization_id], references: [id], onUpdate: NoAction, map: "daily_reports_ibfk_1")
+
+  @@index([organization_id, report_date], map: "idx_organization_date")
+  @@index([report_date], map: "idx_report_date")
+}
+
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model deliveries {
+  id                      Int                       @id @default(autoincrement())
+  request_id              Int                       @unique(map: "unique_request")
+  admin_id                Int?
+  delivery_type           deliveries_delivery_type?
+  recipient_national_code String?                   @db.Char(10)
+  is_delivered            Boolean                   @default(false)
+  delivered_at            DateTime?                 @db.Timestamp(0)
+  created_at              DateTime?                 @default(now()) @db.Timestamp(0)
+  updated_at              DateTime?                 @default(now()) @db.Timestamp(0)
+  address                 String?                   @db.Text
+  region                  String?                   @db.VarChar(45)
+  delivery_time           DateTime?                 @db.Timestamp(0)
+  requests                requests                  @relation(fields: [request_id], references: [id], onUpdate: NoAction, map: "deliveries_ibfk_1")
+  admins                  admins?                   @relation(fields: [admin_id], references: [id], onUpdate: NoAction, map: "deliveries_ibfk_2")
+
+  @@index([admin_id], map: "idx_admin_id")
+  @@index([delivered_at], map: "idx_delivered_at")
+  @@index([delivery_type], map: "idx_delivery_type")
+  @@index([is_delivered], map: "idx_is_delivered")
+}
+
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model products {
+  id                 Int           @id @default(autoincrement())
+  organization_id    Int
+  product_name       String        @db.VarChar(150)
+  quantity           Int           @default(0)
+  quantity_remaining Int           @default(0)
+  round              Int           @default(1)
+  defective_count    Int           @default(0)
+  missing_count      Int           @default(0)
+  returned_count     Int           @default(0)
+  created_at         DateTime?     @default(now()) @db.Timestamp(0)
+  updated_at         DateTime?     @default(now()) @db.Timestamp(0)
+  organizations      organizations @relation(fields: [organization_id], references: [id], onUpdate: NoAction, map: "products_ibfk_1")
+
+  @@index([organization_id], map: "idx_organization_id")
+  @@index([round], map: "idx_round")
+  @@index([organization_id, round, quantity_remaining], map: "idx_org_round_remaining")
+}
+
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model requests {
+  id              Int             @id @default(autoincrement())
+  organization_id Int
+  round           Int             @default(1)
+  personnel_code  String          @db.VarChar(100)
+  first_name      String          @db.VarChar(100)
+  last_name       String          @db.VarChar(100)
+  national_code   String          @db.Char(10)
+  phone           String          @db.VarChar(15)
+  contractor      String?         @db.VarChar(100)
+  status          requests_status @default(pending)
+  user_id         Int?
+  created_at      DateTime?       @default(now()) @db.Timestamp(0)
+  updated_at      DateTime?       @default(now()) @db.Timestamp(0)
+  deliveries      deliveries?
+  organizations   organizations   @relation(fields: [organization_id], references: [id], onUpdate: NoAction, map: "requests_ibfk_1")
+  users           users?          @relation(fields: [user_id], references: [id], onUpdate: NoAction, map: "requests_ibfk_2")
+
+  @@index([created_at], map: "idx_created_at")
+  @@index([national_code], map: "idx_national_code")
+  @@index([organization_id], map: "idx_organization_id")
+  @@index([personnel_code], map: "idx_personnel_code")
+  @@index([phone], map: "idx_phone")
+  @@index([round], map: "idx_round")
+  @@index([status], map: "idx_status")
+  @@index([user_id], map: "user_id")
+  @@index([organization_id, round, status], map: "idx_org_round_status")
+}
+
+enum admins_role {
+  staff
+  super
+}
+
+enum deliveries_delivery_type {
+  in_person
+  door_to_door
+}
+
+enum requests_status {
+  pending
+  delivered
+}

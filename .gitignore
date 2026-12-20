@@ -1,0 +1,8 @@
+#dependencies
+/node_modules
+
+#env
+.env
+/src/generated/prisma
+
+storage/
