@@ -43,7 +43,7 @@ async function sendResultMessage(phone,message) {
     const phones = [phone];
 
     
-    //await sendarrayKavenegar(messageTexts , phones);
+    await sendarrayKavenegar(messageTexts , phones);
 
 
 

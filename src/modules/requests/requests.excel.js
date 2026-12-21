@@ -33,7 +33,7 @@ async function readSheetRows(buffer) {
     throw new AppError("فایل اکسل نامعتبر یا خراب است", 400);
   }
 
-  const sheet = workbook.worksheets[1];
+  const sheet = workbook.worksheets[0];
   if (!sheet) {
     throw new AppError("فایل اکسل صفحه‌ای ندارد", 400);
   }
