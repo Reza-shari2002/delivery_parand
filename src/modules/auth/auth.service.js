@@ -10,13 +10,13 @@ const generateAccesstoken = require("../../services/token/Accesstoken");
 
 async function sendOtp_service(phone_number) {
   try {
-    //const otp_code = crypto.randomInt(100000, 1000000).toString();
+    const otp_code = crypto.randomInt(100000, 1000000).toString();
     
-    const otp_code = "123456";
+    //const otp_code = "123456";
 
     await reposetory.insertOtp(phone_number, otp_code);
 
-    //await notificationService.sendOtplookup(phone_number, otp_code);
+    await notificationService.sendOtplookup(phone_number, otp_code);
 
     //notificationService.sendOtpBale(phone_number, otp_code).catch((smsErr) => {
      // logger.error(`Bale OTP error: ${smsErr.message || smsErr}`);
