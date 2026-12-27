@@ -26,9 +26,9 @@ const createOrganizationSchema = Joi.object({
     "string.max": "نام سازمان حداکثر ۱۰۰ کاراکتر میتواند باشد",
     "any.required": "نام سازمان الزامی است",
   }),
-  region: Joi.string().trim().min(1).max(100).required().messages({
+  region: Joi.string().trim().min(1).max(30).required().messages({
     "string.empty": "منطقه نمیتواند خالی باشد",
-    "string.max": "منطقه حداکثر ۱۰۰ کاراکتر میتواند باشد",
+    "string.max": "منطقه حداکثر 30 کاراکتر میتواند باشد",
     "any.required": "منطقه الزامی است",
   }),
   current_round: Joi.number().integer().positive().default(1).optional().messages({

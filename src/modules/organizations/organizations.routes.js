@@ -18,7 +18,7 @@ router.get("/all",tokenVerify,requireSuperAdmin , validate.validate_query(valida
 
 
 router.get("/:id",tokenVerify,requireSuperAdmin ,validate.validate_params(validation.organizationIdSchema),  controller.getOrganizationController);
-router.put("/:id",tokenVerify , requireSuperAdmin , validate.validate_params(validation.organizationIdSchema),validate.validate_body(validation.updateOrganizationSchema), controller.updateOrganizationController);
+//router.put("/:id",tokenVerify , requireSuperAdmin , validate.validate_params(validation.organizationIdSchema),validate.validate_body(validation.updateOrganizationSchema), controller.updateOrganizationController);
 
 router.post("/",tokenVerify , requireSuperAdmin , validate.validate_body(validation.createOrganizationSchema), controller.createOrganizationController);
 
