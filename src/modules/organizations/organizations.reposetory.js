@@ -80,7 +80,8 @@ async function updateOrganization(id, data) {
   try {
     return await prisma.organizations.update({
       where: { id: Number(id) },
-      data,
+      // با تغییر دور، پخش دور جدید هنوز شروع نشده است
+      data: data.current_round !== undefined ? { ...data, distribution_started: false } : data,
     });
   }
   catch (err) {
@@ -114,6 +115,7 @@ async function incrementRound(id) {
         current_round: {
           increment: 1,
         },
+        distribution_started: false,
       },
     });
   }

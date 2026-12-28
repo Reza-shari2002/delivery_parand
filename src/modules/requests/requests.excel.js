@@ -148,6 +148,7 @@ async function parseRequestsFile(buffer) {
     const national_code = normalizeNationalCode(nationalCodeCell);
     const phone = normalizePhone(phoneCell);
     const contractor = normalizeText(contractorCell.text) || null; // nullable
+    const service_location = normalizeText(serviceLocationCell.text) || null;
 
     let reason = null;
 
@@ -162,6 +163,8 @@ async function parseRequestsFile(buffer) {
       reason = "کد ملی باید ۸ تا ۱۰ رقم باشد";
     } else if (!/^09\d{9}$/.test(phone)) {
       reason = "شماره موبایل نامعتبر است (باید ۱۱ رقم و با ۰۹ شروع شود)";
+    } else if (service_location && service_location.length > 150) {
+      reason = "محل خدمت بیش از ۱۵۰ کاراکتر است";
     } else if (contractor && contractor.length > 100) {
       reason = "نام پیمانکار بیش از ۱۰۰ کاراکتر است";
     } else if (seenCodes.has(national_code)) {
@@ -187,6 +190,7 @@ async function parseRequestsFile(buffer) {
       national_code,
       phone,
       contractor,
+      service_location,
     });
   }
 

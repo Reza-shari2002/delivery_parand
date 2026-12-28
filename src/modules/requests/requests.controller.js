@@ -97,6 +97,17 @@ async function markRequestAsDeliveredController(req, res, next) {
 }
 
 
+async function recipientLookupController(req, res, next) {
+  try {
+    const data = await Services.lookupRecipient(req.params.id, req.body.national_code);
+    return res.status(200).json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+}
+
+
 module.exports = {
+  recipientLookupController,
   importRequestsController,listRequestsController  , markRequestAsDeliveredController
 };

@@ -16,6 +16,7 @@ model admins {
   created_at    DateTime?    @default(now()) @db.Timestamp(0)
   updated_at    DateTime?    @default(now()) @db.Timestamp(0)
   deliveries    deliveries[]
+  warehouse     warehouses?
 
   @@index([is_active], map: "idx_is_active")
   @@index([role], map: "idx_role")
@@ -23,16 +24,20 @@ model admins {
 }
 
 model organizations {
-  id            Int             @id @default(autoincrement())
-  name          String          @db.VarChar(150)
-  region        String          @db.VarChar(100)
-  is_active     Boolean         @default(true)
-  current_round Int             @default(1)
-  created_at    DateTime?       @default(now()) @db.Timestamp(0)
-  updated_at    DateTime?       @default(now()) @db.Timestamp(0)
-  daily_reports daily_reports[]
-  products      products[]
-  requests      requests[]
+  id                    Int                     @id @default(autoincrement())
+  name                  String                  @db.VarChar(150)
+  region                String                  @db.VarChar(100)
+  is_active             Boolean                 @default(true)
+  current_round         Int                     @default(1)
+  created_at            DateTime?               @default(now()) @db.Timestamp(0)
+  updated_at            DateTime?               @default(now()) @db.Timestamp(0)
+  distribution_started  Boolean                 @default(false)
+  daily_reports         daily_reports[]
+  damage_reports        damage_reports[]
+  organization_managers organization_managers[]
+  packages              packages[]
+  products              products[]
+  requests              requests[]
 
   @@index([current_round], map: "idx_current_round")
   @@index([is_active], map: "idx_is_active")
@@ -91,6 +96,7 @@ model deliveries {
   admin_id                Int?
   delivery_type           deliveries_delivery_type?
   recipient_national_code String?                   @db.Char(10)
+  recipient_fullname      String?                   @db.VarChar(200)
   is_delivered            Boolean                   @default(false)
   delivered_at            DateTime?                 @db.Timestamp(0)
   created_at              DateTime?                 @default(now()) @db.Timestamp(0)
@@ -98,13 +104,19 @@ model deliveries {
   address                 String?                   @db.Text
   region                  String?                   @db.VarChar(45)
   delivery_time           DateTime?                 @db.Timestamp(0)
+  warehouse_id            Int?
+  package_id              Int?
   requests                requests                  @relation(fields: [request_id], references: [id], onUpdate: NoAction, map: "deliveries_ibfk_1")
   admins                  admins?                   @relation(fields: [admin_id], references: [id], onUpdate: NoAction, map: "deliveries_ibfk_2")
+  warehouses              warehouses?               @relation(fields: [warehouse_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "deliveries_ibfk_3")
+  packages                packages?                 @relation(fields: [package_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "deliveries_ibfk_4")
 
   @@index([admin_id], map: "idx_admin_id")
   @@index([delivered_at], map: "idx_delivered_at")
   @@index([delivery_type], map: "idx_delivery_type")
   @@index([is_delivered], map: "idx_is_delivered")
+  @@index([warehouse_id], map: "deliveries_ibfk_3")
+  @@index([package_id], map: "deliveries_ibfk_4")
 }
 
 /// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
@@ -129,22 +141,24 @@ model products {
 
 /// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
 model requests {
-  id              Int             @id @default(autoincrement())
-  organization_id Int
-  round           Int             @default(1)
-  personnel_code  String          @db.VarChar(100)
-  first_name      String          @db.VarChar(100)
-  last_name       String          @db.VarChar(100)
-  national_code   String          @db.Char(10)
-  phone           String          @db.VarChar(15)
-  contractor      String?         @db.VarChar(100)
-  status          requests_status @default(pending)
-  user_id         Int?
-  created_at      DateTime?       @default(now()) @db.Timestamp(0)
-  updated_at      DateTime?       @default(now()) @db.Timestamp(0)
-  deliveries      deliveries?
-  organizations   organizations   @relation(fields: [organization_id], references: [id], onUpdate: NoAction, map: "requests_ibfk_1")
-  users           users?          @relation(fields: [user_id], references: [id], onUpdate: NoAction, map: "requests_ibfk_2")
+  id               Int             @id @default(autoincrement())
+  organization_id  Int
+  round            Int             @default(1)
+  personnel_code   String          @db.VarChar(100)
+  first_name       String          @db.VarChar(100)
+  last_name        String          @db.VarChar(100)
+  national_code    String          @db.Char(10)
+  phone            String          @db.VarChar(15)
+  contractor       String?         @db.VarChar(100)
+  status           requests_status @default(pending)
+  user_id          Int?
+  created_at       DateTime?       @default(now()) @db.Timestamp(0)
+  updated_at       DateTime?       @default(now()) @db.Timestamp(0)
+  service_location String?         @db.VarChar(150)
+  is_manager       Boolean         @default(false)
+  deliveries       deliveries?
+  organizations    organizations   @relation(fields: [organization_id], references: [id], onUpdate: NoAction, map: "requests_ibfk_1")
+  users            users?          @relation(fields: [user_id], references: [id], onUpdate: NoAction, map: "requests_ibfk_2")
 
   @@index([created_at], map: "idx_created_at")
   @@index([national_code], map: "idx_national_code")
@@ -155,6 +169,176 @@ model requests {
   @@index([status], map: "idx_status")
   @@index([user_id], map: "user_id")
   @@index([organization_id, round, status], map: "idx_org_round_status")
+}
+
+model goods {
+  id            Int             @id @default(autoincrement())
+  name          String          @unique @db.VarChar(150)
+  quantity      Int             @default(0)
+  created_at    DateTime        @default(now()) @db.Timestamp(0)
+  updated_at    DateTime        @default(now()) @updatedAt @db.Timestamp(0)
+  package_items package_items[]
+}
+
+model warehouses {
+  id                 Int                  @id @default(autoincrement())
+  name               String               @unique @db.VarChar(150)
+  province           String               @db.VarChar(100)
+  admin_id           Int                  @unique
+  type               warehouses_type
+  is_active          Boolean              @default(true)
+  aggregate_key      Int?                 @unique @db.TinyInt
+  created_at         DateTime             @default(now()) @db.Timestamp(0)
+  updated_at         DateTime             @default(now()) @updatedAt @db.Timestamp(0)
+  damage_reports     damage_reports[]
+  deliveries         deliveries[]
+  packages           packages[]
+  incoming_history   transfer_history[]   @relation("history_destination")
+  outgoing_history   transfer_history[]   @relation("history_source")
+  incoming_requests  transfer_requests[]  @relation("request_destination")
+  outgoing_requests  transfer_requests[]  @relation("request_source")
+  warehouse_charges  warehouse_charges[]
+  warehouse_packages warehouse_packages[]
+  admins             admins               @relation(fields: [admin_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model packages {
+  id                   Int                    @id @default(autoincrement())
+  organization_id      Int
+  round                Int
+  name                 String                 @db.VarChar(150)
+  warehouse_id         Int
+  created_at           DateTime               @default(now()) @db.Timestamp(0)
+  updated_at           DateTime               @default(now()) @updatedAt @db.Timestamp(0)
+  aggregate_deliveries aggregate_deliveries[]
+  deliveries           deliveries[]
+  package_items        package_items[]
+  organizations        organizations          @relation(fields: [organization_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  warehouses           warehouses             @relation(fields: [warehouse_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  transfer_history     transfer_history[]
+  transfer_requests    transfer_requests[]
+  warehouse_charges    warehouse_charges[]
+  warehouse_packages   warehouse_packages[]
+
+  @@unique([organization_id, round])
+  @@index([warehouse_id], map: "packages_warehouse_id_fkey")
+}
+
+model package_items {
+  id         Int      @id @default(autoincrement())
+  package_id Int
+  goods_id   Int
+  quantity   Int
+  goods      goods    @relation(fields: [goods_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  packages   packages @relation(fields: [package_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([package_id, goods_id])
+  @@index([goods_id], map: "package_items_goods_id_fkey")
+}
+
+model warehouse_packages {
+  id           Int        @id @default(autoincrement())
+  warehouse_id Int
+  package_id   Int
+  quantity     Int        @default(0)
+  updated_at   DateTime   @default(now()) @updatedAt @db.Timestamp(0)
+  packages     packages   @relation(fields: [package_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  warehouses   warehouses @relation(fields: [warehouse_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([warehouse_id, package_id])
+  @@index([package_id], map: "warehouse_packages_package_id_fkey")
+}
+
+model warehouse_charges {
+  id           Int        @id @default(autoincrement())
+  warehouse_id Int
+  package_id   Int
+  quantity     Int
+  created_at   DateTime   @default(now()) @db.Timestamp(0)
+  packages     packages   @relation(fields: [package_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  warehouses   warehouses @relation(fields: [warehouse_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([warehouse_id, created_at])
+  @@index([package_id], map: "warehouse_charges_package_id_fkey")
+}
+
+model damage_reports {
+  id                Int                 @id @default(autoincrement())
+  warehouse_id      Int
+  package_name      String              @db.VarChar(150)
+  organization_id   Int
+  round             Int
+  quantity          Int
+  report_text       String              @db.Text
+  created_at        DateTime            @default(now()) @db.Timestamp(0)
+  organizations     organizations       @relation(fields: [organization_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  warehouses        warehouses          @relation(fields: [warehouse_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  transfer_requests transfer_requests[]
+
+  @@index([organization_id], map: "damage_reports_organization_id_fkey")
+  @@index([warehouse_id], map: "damage_reports_warehouse_id_fkey")
+}
+
+model transfer_requests {
+  id                       Int             @id @default(autoincrement())
+  source_warehouse_id      Int
+  destination_warehouse_id Int
+  package_id               Int
+  quantity                 Int
+  damage_report_id         Int?
+  status                   transfer_status @default(pending)
+  created_at               DateTime        @default(now()) @db.Timestamp(0)
+  updated_at               DateTime        @default(now()) @updatedAt @db.Timestamp(0)
+  damage_reports           damage_reports? @relation(fields: [damage_report_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  destination              warehouses      @relation("request_destination", fields: [destination_warehouse_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  packages                 packages        @relation(fields: [package_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  source                   warehouses      @relation("request_source", fields: [source_warehouse_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([damage_report_id], map: "transfer_requests_damage_report_id_fkey")
+  @@index([destination_warehouse_id], map: "transfer_requests_destination_warehouse_id_fkey")
+  @@index([source_warehouse_id, destination_warehouse_id, package_id, status], map: "transfer_requests_lookup_idx")
+  @@index([package_id], map: "transfer_requests_package_id_fkey")
+}
+
+model transfer_history {
+  id                       Int        @id @default(autoincrement())
+  source_warehouse_id      Int
+  destination_warehouse_id Int
+  package_id               Int
+  quantity                 Int
+  created_at               DateTime   @default(now()) @db.Timestamp(0)
+  updated_at               DateTime   @default(now()) @updatedAt @db.Timestamp(0)
+  destination              warehouses @relation("history_destination", fields: [destination_warehouse_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  packages                 packages   @relation(fields: [package_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  source                   warehouses @relation("history_source", fields: [source_warehouse_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([destination_warehouse_id], map: "transfer_history_destination_warehouse_id_fkey")
+  @@index([package_id], map: "transfer_history_package_id_fkey")
+  @@index([source_warehouse_id], map: "transfer_history_source_warehouse_id_fkey")
+}
+
+model aggregate_deliveries {
+  id            Int      @id @default(autoincrement())
+  first_name    String   @db.VarChar(100)
+  last_name     String   @db.VarChar(100)
+  phone         String   @db.VarChar(15)
+  national_code String   @db.Char(10)
+  quantity      Int
+  package_id    Int
+  delivered_at  DateTime @default(now()) @db.Timestamp(0)
+  packages      packages @relation(fields: [package_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([package_id], map: "aggregate_deliveries_package_id_fkey")
+}
+
+model organization_managers {
+  id              Int           @id @default(autoincrement())
+  organization_id Int
+  national_code   String        @db.Char(10)
+  created_at      DateTime      @default(now()) @db.Timestamp(0)
+  organizations   organizations @relation(fields: [organization_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([organization_id, national_code])
 }
 
 enum admins_role {
@@ -170,4 +354,17 @@ enum deliveries_delivery_type {
 enum requests_status {
   pending
   delivered
+}
+
+enum warehouses_type {
+  central
+  normal
+  aggregate
+  consignment
+}
+
+enum transfer_status {
+  pending
+  accepted
+  rejected
 }

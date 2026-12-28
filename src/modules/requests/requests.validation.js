@@ -79,6 +79,10 @@ const markAsDeliveredSchema = Joi.object({
       "string.base": "کد ملی دریافت‌کننده باید متن باشد",
       "string.pattern.base": "کد ملی دریافت‌کننده باید ۱۰ رقم باشد",
     }),
+  recipient_fullname: Joi.string().trim().max(200).optional().allow(null, "").messages({
+    "string.base": "نام دریافت‌کننده باید متن باشد",
+    "string.max": "نام دریافت‌کننده نباید بیشتر از ۲۰۰ کاراکتر باشد",
+  }),
   address: Joi.string().max(500).optional().allow(null, "").messages({
     "string.base": "آدرس باید متن باشد",
     "string.max": "آدرس نباید بیشتر از ۵۰۰ کاراکتر باشد",
@@ -91,6 +95,7 @@ const markAsDeliveredSchema = Joi.object({
 
 
 module.exports = {
+  recipientLookupSchema: eligibilitySchema,
   eligibilitySchema, services_query_schema, members_query_schema, requestsParamsSchema, listRequestsQuerySchema, markAsDeliveredSchema
 };
 

@@ -93,7 +93,22 @@ async function changeRoundController(req, res, next) {
   }
 }
 
+/** PATCH /admin/organizations/:id/distribution */
+async function setDistributionController(req, res, next) {
+  try {
+    const result = await Service.setDistributionService(req.params.id, req.body.started);
+    return res.status(200).json({
+      success: true,
+      data: result,
+      message: req.body.started ? "پخش سازمان شروع شد" : "پخش سازمان متوقف شد",
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
 module.exports = {
+  setDistributionController,
   listOrganizationsController,
   getOrganizationController,
   createOrganizationController,

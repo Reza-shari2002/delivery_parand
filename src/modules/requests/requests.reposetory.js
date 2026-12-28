@@ -1,6 +1,8 @@
 
 const AppError = require("../../config/AppErrore");
 const prisma = require("../../config/db");  // ✅
+const { runInTransaction } = require("../../utils/transaction");
+const locks = require("../../utils/locks");
 
 /**
  * یافتن درخواست‌ها بر اساس کدهای ملی
@@ -29,6 +31,8 @@ async function findRequestsByNationalCodes({ organizationId, round, nationalCode
         last_name: true,
         phone: true,
         contractor: true,
+        service_location: true,
+        is_manager: true,
         status: true,
       },
     });
@@ -43,13 +47,14 @@ async function findRequestsByNationalCodes({ organizationId, round, nationalCode
  * @param {Object} params
  * @param {string[]} params.phones
  */
-async function findRequestsByPhones({ phones }) {
+async function findRequestsByPhones({ phones, organizationId, currentRound }) {
   try {
     return await prisma.requests.findMany({
       where: {
         phone: {
           in: phones,
         },
+        NOT: { organization_id: organizationId, round: { not: currentRound } },
       },
       select: {
         id: true,
@@ -297,92 +302,85 @@ async function getRequestById(requestId, organizationId) {
  * @returns {object} - رکورد delivery ایجاد شده
  */
 async function markAsDelivered(data) {
-  const {
-    requestId,
-    organizationId,
-    round,
-    adminId,
-    deliveryType,
-    recipientNationalCode,
-    address,
-    region,
-  } = data;
+  const { requestId, organizationId, adminId, deliveryType, recipientNationalCode, address, region, recipientFullname } = data;
 
-  try {
-    // استفاده از Transaction برای atomicity
-    const result = await prisma.$transaction(async (tx) => {
-      // 1. چک مجدد وضعیت درخواست (در transaction)
-      const request = await tx.requests.findUnique({
-        where: { id: Number(requestId) },
-        include: { deliveries: true },
-      });
+  return runInTransaction(async (tx) => {
+    // ترتیب قفل: سازمان -> درخواست -> انبار -> موجودی انبار
+    const org = await locks.lockOrganization(tx, Number(organizationId), { share: true });
+    if (!org || !org.is_active) throw new AppError("سازمان یافت نشد یا غیرفعال است", 400);
 
-      if (!request) {
-        throw new AppError("درخواست یافت نشد", 404);
-      }
-
-      if (request.status === "delivered") {
-        throw new AppError("این درخواست قبلاً تحویل داده شده است", 400);
-      }
-
-      if (request.deliveries) {
-        throw new AppError("این درخواست قبلاً تحویل داده شده است", 400);
-      }
-
-      // 2. ایجاد رکورد delivery
-      const delivery = await tx.deliveries.create({
-        data: {
-          request_id: Number(requestId),
-          admin_id: Number(adminId),
-          delivery_type: deliveryType,
-          recipient_national_code: recipientNationalCode || null,
-          is_delivered: true,
-          delivered_at: new Date(),
-          address: address || null,
-          region: region || null,
-          delivery_time: new Date(),
-        },
-      });
-
-      // 3. تغییر وضعیت درخواست به delivered
-      await tx.requests.update({
-        where: { id: Number(requestId) },
-        data: {
-          status: "delivered",
-          updated_at: new Date(),
-        },
-      });
-
-      // 4. کاهش موجودی تمام محصولات سازمان در دور فعلی
-      await tx.products.updateMany({
-        where: {
-          organization_id: Number(organizationId),
-          round: Number(round),
-          quantity_remaining: { gt: 0 }, // فقط اگر موجودی داشته باشه
-        },
-        data: {
-          quantity_remaining: { decrement: 1 },
-          updated_at: new Date(),
-        },
-      });
-
-      return delivery;
+    await tx.$queryRaw`SELECT id FROM requests WHERE id = ${Number(requestId)} FOR UPDATE`;
+    const request = await tx.requests.findUnique({
+      where: { id: Number(requestId) },
+      include: { deliveries: true },
     });
 
-    return result;
-  } catch (err) {
-    // اگر خطای Unique constraint باشه (برای جلوگیری از duplicate)
-    if (err.code === "P2002") {
+    if (!request || request.organization_id !== org.id) throw new AppError("درخواست یافت نشد", 404);
+    if (request.status === "delivered" || request.deliveries) {
       throw new AppError("این درخواست قبلاً تحویل داده شده است", 400);
     }
-    throw err;
+    if (request.round !== org.current_round) throw new AppError("دور این درخواست به پایان رسیده است", 400);
+
+    const own = await tx.warehouses.findUnique({ where: { admin_id: Number(adminId) } });
+    if (!own) throw new AppError("برای این کاربر انباری تعریف نشده است", 403);
+    const warehouse = await locks.lockWarehouse(tx, own.id, { share: true });
+    if (!warehouse.is_active) throw new AppError("انبار غیرفعال است", 400);
+
+    const pkg = await tx.packages.findFirst({
+      where: { organization_id: org.id, round: request.round },
+    });
+    if (!pkg) throw new AppError("برای این سازمان و دور پکیجی ساخته نشده است", 400);
+
+    const stock = await locks.lockStock(tx, warehouse.id, pkg.id);
+    if (stock < 1) throw new AppError("موجودی این پکیج در انبار شما تمام شده است", 400);
+    await locks.addStock(tx, warehouse.id, pkg.id, -1);
+
+    const delivery = await tx.deliveries.create({
+      data: {
+        request_id: request.id,
+        admin_id: Number(adminId),
+        warehouse_id: warehouse.id,
+        package_id: pkg.id,
+        delivery_type: deliveryType,
+        recipient_national_code: recipientNationalCode || null,
+        recipient_fullname: recipientFullname || null,
+        is_delivered: true,
+        delivered_at: new Date(),
+        address: address || null,
+        region: region || null,
+        delivery_time: new Date(),
+      },
+    });
+
+    await tx.requests.update({
+      where: { id: request.id },
+      data: { status: "delivered", updated_at: new Date() },
+    });
+
+    return { delivery, packageName: pkg.name, warehouseName: warehouse.name };
+  });
+}
+
+async function findPersonByNationalCode({ organizationId, round, nationalCode }) {
+  try {
+    return await prisma.requests.findFirst({
+      where: {
+        organization_id: Number(organizationId),
+        round,
+        // کدهایی که بدون صفر ابتدایی ذخیره شده‌اند
+        national_code: { in: [nationalCode, nationalCode.replace(/^0{1,2}/, "")] },
+      },
+      select: { first_name: true, last_name: true },
+    });
+  } catch (err) {
+    throw new AppError(err.message, 500);
   }
 }
 
 
 
-
 module.exports = {
+  findPersonByNationalCode,
   findRequestsByNationalCodes,
   findRequestsByPhones,
   applyImport,

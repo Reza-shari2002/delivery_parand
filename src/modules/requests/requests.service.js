@@ -3,6 +3,8 @@ const AppError = require("../../config/AppErrore");
 const logger = require("../../config/logger");
 const repoOrganization = require("../organizations/organizations.reposetory");
 const repo = require("./requests.reposetory");
+const { buildDeliveryMessage } = require("./requests.message");
+const repoManagers = require("../managers/managers.reposetory");
 const { sendResultMessage } = require("../notification/notification.service")
 const MAX_REPORTED_ERRORS = 200;
 
@@ -62,9 +64,14 @@ async function importParsedRequests({ organizationId, currentRound, parsed }) {
 
 
   // 2. یافتن شماره تلفن‌های تکراری (در کل سیستم)
+  // دورهای قبلی همین سازمان در نظر گرفته نمی‌شوند
   const phoneOwners = await repo.findRequestsByPhones({
     phones: rows.map((r) => r.phone),
+    organizationId: orgId,
+    currentRound,
   });
+
+  const managerCodes = new Set(await repoManagers.findNationalCodes(orgId));
 
   // ایجاد Map برای دسترسی سریع
   const existingMap = new Map(existingByNationalCode.map((m) => [m.national_code, m]));
@@ -76,6 +83,7 @@ async function importParsedRequests({ organizationId, currentRound, parsed }) {
   let unchanged = 0;
 
   for (const r of rows) {
+    const is_manager = managerCodes.has(r.national_code.padStart(10, "0"));
     const existing = existingMap.get(r.national_code);
     const owner = phoneOwnersMap.get(r.phone);
 
@@ -99,6 +107,8 @@ async function importParsedRequests({ organizationId, currentRound, parsed }) {
         national_code: r.national_code,
         phone: r.phone,
         contractor: r.contractor,
+        service_location: r.service_location,
+        is_manager,
         status: "pending",
       });
     }
@@ -108,7 +118,9 @@ async function importParsedRequests({ organizationId, currentRound, parsed }) {
       existing.first_name !== r.first_name ||
       existing.last_name !== r.last_name ||
       existing.phone !== r.phone ||
-      existing.contractor !== r.contractor
+      existing.contractor !== r.contractor ||
+      existing.service_location !== r.service_location ||
+      existing.is_manager !== is_manager
     ) {
       toUpdate.push({
         id: existing.id,
@@ -118,6 +130,8 @@ async function importParsedRequests({ organizationId, currentRound, parsed }) {
           last_name: r.last_name,
           phone: r.phone,
           contractor: r.contractor,
+          service_location: r.service_location,
+          is_manager,
         },
       });
     }
@@ -214,19 +228,30 @@ async function markRequestAsDelivered(organizationId, requestId, deliveryData, a
       throw new AppError("دور این درخواست به پایان رسیده است", 400);
     }
 
-    const delivery = await repo.markAsDelivered({
+    const { delivery, packageName, warehouseName } = await repo.markAsDelivered({
       requestId,
       organizationId,
-      round: organization.current_round,
       adminId,
       deliveryType: deliveryData.delivery_type,
       recipientNationalCode: deliveryData.recipient_national_code,
+      recipientFullname: deliveryData.recipient_fullname,
       address: deliveryData.address,
       region: deliveryData.region,
     });
 
-    const message = `بسته شما با موفقیت تحویل داده شد.\nسازمان: ${organization.name}\nدور: ${organization.current_round}`;
-    await sendResultMessage(request.phone, message);
+    // تحویل ثبت شده است؛ خطای پیامک نباید پاسخ را خراب کند
+    const message = buildDeliveryMessage({
+      lastName: request.last_name,
+      packageName,
+      warehouseName,
+      deliveredAt: delivery.delivered_at,
+      recipientFullname: delivery.recipient_fullname,
+    });
+    try {
+      await sendResultMessage(request.phone, message);
+    } catch (smsErr) {
+      logger.error("delivery sms failed", { requestId, message: smsErr?.message || String(smsErr) });
+    }
 
     return {
       delivery,
@@ -245,7 +270,24 @@ async function markRequestAsDelivered(organizationId, requestId, deliveryData, a
 
 
 
+// جست‌وجوی تحویل‌گیرنده در لیست دور جاری سازمان
+async function lookupRecipient(organizationId, nationalCode) {
+  const organization = await repo.getOrganizationById(organizationId);
+  if (!organization) throw new AppError("سازمان یافت نشد", 404);
+  if (!organization.is_active) throw new AppError("این سازمان غیرفعال است", 400);
+
+  const person = await repo.findPersonByNationalCode({
+    organizationId,
+    round: organization.current_round,
+    nationalCode,
+  });
+  if (!person) throw new AppError("این کد ملی در لیست سازمان یافت نشد", 404);
+
+  return { full_name: `${person.first_name} ${person.last_name}` };
+}
+
 module.exports = {
+  lookupRecipient,
   importRequestsFileService,
   importParsedRequests,
   listRequests,

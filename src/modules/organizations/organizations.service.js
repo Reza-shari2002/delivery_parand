@@ -117,7 +117,17 @@ async function changeRoundService(id, body) {
   return repo.updateOrganization(id, { current_round: newRound });
 }
 
+/** شروع یا توقف پخش سازمان */
+async function setDistributionService(id, started) {
+  const org = await repo.findOrganizationById(id);
+  if (!org) throw new AppError("سازمان یافت نشد", 404);
+  if (!org.is_active) throw new AppError("سازمان غیرفعال است", 400);
+
+  return repo.updateOrganization(id, { distribution_started: started });
+}
+
 module.exports = {
+  setDistributionService,
   listOrganizationsService,
   getOrganizationService,
   createOrganizationService,
