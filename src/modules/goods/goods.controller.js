@@ -27,4 +27,13 @@ async function updateGoodsController(req, res, next) {
   }
 }
 
-module.exports = { createGoodsController, listGoodsController, updateGoodsController };
+async function listHistoryController(req, res, next) {
+  try {
+    const data = await Services.listHistoryService(req.queries);
+    return res.status(200).json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+}
+
+module.exports = { listHistoryController, createGoodsController, listGoodsController, updateGoodsController };

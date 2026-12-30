@@ -15,6 +15,9 @@ const packageSchema = Joi.object({
     .messages({ "array.unique": "یک کالا دو بار در اقلام آمده است" }),
 }).required();
 
+// در ساخت پکیج تعداد پک از تعداد درخواست‌های سازمان محاسبه می‌شود
+const createPackageSchema = packageSchema.fork("pack_count", (s) => s.forbidden());
+
 const increaseSchema = Joi.object({ pack_count: count.required() }).required();
 
-module.exports = { packageSchema, increaseSchema };
+module.exports = { createPackageSchema, packageSchema, increaseSchema };

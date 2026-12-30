@@ -1,19 +1,33 @@
 const AppError = require("../../config/AppErrore");
 const repo = require("./goods.reposetory");
 
-async function createGoodsService({ name, quantity }) {
-  if (await repo.findByName(name)) throw new AppError("کالایی با این نام قبلاً ثبت شده است", 409);
-  return repo.createGoods({ name, quantity });
+const createGoodsService = (body) => repo.createGoods(body);
+
+// سازمان و دور فعلی آن
+async function currentScope(organizationId) {
+  const org = await repo.findOrganization(organizationId);
+  if (!org) throw new AppError("سازمان یافت نشد", 404);
+  return { organization_id: org.id, round: org.current_round };
 }
 
-async function listGoodsService({ page, limit }) {
-  const { total, rows } = await repo.listGoods({ page, limit });
-  return { goods: rows, total, page, limit, totalPages: Math.ceil(total / limit) };
+const paged = (key, { total, rows }, { page, limit }) => ({
+  [key]: rows,
+  total,
+  page,
+  limit,
+  totalPages: Math.ceil(total / limit),
+});
+
+async function listGoodsService(query) {
+  const where = await currentScope(query.organization_id);
+  return paged("goods", await repo.list("goods", where, query), query);
 }
 
-async function updateGoodsService(id, { quantity }) {
-  if (!(await repo.findById(id))) throw new AppError("کالا یافت نشد", 404);
-  return repo.updateQuantity(id, quantity);
+async function listHistoryService(query) {
+  const where = await currentScope(query.organization_id);
+  return paged("history", await repo.list("goods_history", where, query), query);
 }
 
-module.exports = { createGoodsService, listGoodsService, updateGoodsService };
+const updateGoodsService = (id, { quantity }) => repo.addQuantity(id, quantity);
+
+module.exports = { listHistoryService, createGoodsService, listGoodsService, updateGoodsService };

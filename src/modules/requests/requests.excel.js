@@ -126,7 +126,6 @@ async function parseRequestsFile(buffer) {
   const rows = [];
   const errors = [];
   const seenCodes = new Map(); // برای چک تکراری بودن کد ملی
-  const seenPhones = new Map(); // برای چک تکراری بودن شماره تلفن
 
   for (const r of dataRows) {
     // ستون‌ها: 0=ردیف, 1=شماره پرسنلی, 2=نام, 3=نام خانوادگی, 
@@ -169,8 +168,6 @@ async function parseRequestsFile(buffer) {
       reason = "نام پیمانکار بیش از ۱۰۰ کاراکتر است";
     } else if (seenCodes.has(national_code)) {
       reason = `کد ملی در ردیف ${seenCodes.get(national_code)} هم آمده است`;
-    } else if (seenPhones.has(phone)) {
-      reason = `شماره موبایل در ردیف ${seenPhones.get(phone)} هم آمده است`;
     }
 
     if (reason) {
@@ -180,7 +177,6 @@ async function parseRequestsFile(buffer) {
 
     // ثبت کد ملی و شماره تلفن برای چک تکراری
     seenCodes.set(national_code, r.rowNumber);
-    seenPhones.set(phone, r.rowNumber);
 
     rows.push({
       row: r.rowNumber,

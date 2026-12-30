@@ -12,8 +12,9 @@ const adminCreateSchema = Joi.object({
 const staffCreateSchema = Joi.object({
   destination_warehouse_id: id,
   package_id: id,
-  quantity: count.required(),
-  damaged_quantity: count.optional(),
+  // اگر همه پک‌ها ناقص باشند تعداد سالم صفر است
+  quantity: Joi.number().integer().min(0).max(1000000).required(),
+  damaged_quantity: count.when("quantity", { is: 0, then: Joi.required() }),
   damage_report: Joi.string().trim().min(1).max(2000).optional(),
 })
   .and("damaged_quantity", "damage_report")

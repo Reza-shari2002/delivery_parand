@@ -3,6 +3,7 @@ const AppError = require("../../config/AppErrore");
 const logger = require("../../config/logger");
 const repoOrganization = require("../organizations/organizations.reposetory");
 const repo = require("./requests.reposetory");
+const DUPLICATE_MESSAGE = "این شخص برای این سازمان و دور موجود است";
 const { buildDeliveryMessage } = require("./requests.message");
 const repoManagers = require("../managers/managers.reposetory");
 const { sendResultMessage } = require("../notification/notification.service")
@@ -42,7 +43,6 @@ async function importRequestsFileService({ adminId, organizationId, fileBuffer }
     organizationId: org.id,
     round: org.current_round,
     created: report.created,
-    updated: report.updated,
     errors: report.error_count,
   });
 
@@ -55,121 +55,33 @@ async function importRequestsFileService({ adminId, organizationId, fileBuffer }
 async function importParsedRequests({ organizationId, currentRound, parsed }) {
   const orgId = Number(organizationId);
   const { rows, errors, totalRows } = parsed;
-  // 1. یافتن درخواست‌های موجود بر اساس کد ملی (در همین سازمان و دور)
-  const existingByNationalCode = await repo.findRequestsByNationalCodes({
-    organizationId: orgId,
-    round: currentRound,
-    nationalCodes: rows.map((r) => r.national_code),
-  });
 
+  const { created, duplicates } = await repo.insertNewRequests({ organizationId: orgId, rows });
 
-  // 2. یافتن شماره تلفن‌های تکراری (در کل سیستم)
-  // دورهای قبلی همین سازمان در نظر گرفته نمی‌شوند
-  const phoneOwners = await repo.findRequestsByPhones({
-    phones: rows.map((r) => r.phone),
-    organizationId: orgId,
-    currentRound,
-  });
+  const allErrors = [
+    ...errors,
+    ...duplicates.map((row) => ({ row: row.row, reason: DUPLICATE_MESSAGE })),
+  ].sort((a, b) => a.row - b.row);
 
-  const managerCodes = new Set(await repoManagers.findNationalCodes(orgId));
-
-  // ایجاد Map برای دسترسی سریع
-  const existingMap = new Map(existingByNationalCode.map((m) => [m.national_code, m]));
-  const phoneOwnersMap = new Map(phoneOwners.map((m) => [m.phone, m]));
-
-  const toCreate = [];
-  const toUpdate = [];
-  const allErrors = [...errors];
-  let unchanged = 0;
-
-  for (const r of rows) {
-    const is_manager = managerCodes.has(r.national_code.padStart(10, "0"));
-    const existing = existingMap.get(r.national_code);
-    const owner = phoneOwnersMap.get(r.phone);
-
-    // بررسی: آیا این شماره تلفن برای شخص دیگری ثبت شده؟
-    if (owner && !(existing && owner.id === existing.id)) {
-      allErrors.push({
-        row: r.row,
-        reason: "این شماره موبایل برای فرد دیگری ثبت شده است",
-      });
-      continue;
-    }
-
-    // اگر درخواست وجود نداشت: ایجاد جدید
-    if (!existing) {
-      toCreate.push({
-        organization_id: orgId,
-        round: currentRound,
-        personnel_code: r.personnel_code,
-        first_name: r.first_name,
-        last_name: r.last_name,
-        national_code: r.national_code,
-        phone: r.phone,
-        contractor: r.contractor,
-        service_location: r.service_location,
-        is_manager,
-        status: "pending",
-      });
-    }
-    // اگر درخواست وجود داشت و اطلاعات تغییر کرده: به‌روزرسانی
-    else if (
-      existing.personnel_code !== r.personnel_code ||
-      existing.first_name !== r.first_name ||
-      existing.last_name !== r.last_name ||
-      existing.phone !== r.phone ||
-      existing.contractor !== r.contractor ||
-      existing.service_location !== r.service_location ||
-      existing.is_manager !== is_manager
-    ) {
-      toUpdate.push({
-        id: existing.id,
-        data: {
-          personnel_code: r.personnel_code,
-          first_name: r.first_name,
-          last_name: r.last_name,
-          phone: r.phone,
-          contractor: r.contractor,
-          service_location: r.service_location,
-          is_manager,
-        },
-      });
-    }
-    // اگر هیچ تغییری نکرده: بدون تغییر
-    else {
-      unchanged += 1;
-    }
-  }
-
-  // 3. اعمال تغییرات در دیتابیس
-  await repo.applyImport({ toCreate, toUpdate });
-
-  // 4. مرتب‌سازی خطاها بر اساس شماره ردیف
-  allErrors.sort((a, b) => a.row - b.row);
-
-  logger.info("requests import completed", {
-    organizationId: orgId,
-    round: currentRound,
-    created: toCreate.length,
-    updated: toUpdate.length,
-    unchanged,
-    errors: allErrors.length,
-  });
+  logger.info("requests import completed", { organizationId: orgId, created, errors: allErrors.length });
 
   return {
     total_rows: totalRows,
-    created: toCreate.length,
-    updated: toUpdate.length,
-    unchanged,
+    created,
     error_count: allErrors.length,
     errors: allErrors.slice(0, MAX_REPORTED_ERRORS),
   };
 }
 
+// افزودن دستی: همان منطق اکسل برای یک ردیف
+async function addRequestManually({ organization_id, ...row }) {
+  const { created } = await repo.insertNewRequests({ organizationId: organization_id, rows: [row] });
+  if (!created) throw new AppError(DUPLICATE_MESSAGE, 409);
+  return { created };
+}
 
-
-
-
+const disableReceive = ({ organization_id, national_code }) =>
+  repo.disableReceive(organization_id, national_code);
 
 /////admin service
 
@@ -287,6 +199,8 @@ async function lookupRecipient(organizationId, nationalCode) {
 }
 
 module.exports = {
+  addRequestManually,
+  disableReceive,
   lookupRecipient,
   importRequestsFileService,
   importParsedRequests,

@@ -1,4 +1,5 @@
 const Joi = require("joi");
+const { id, count, page, limit } = require("../../utils/joi");
 
 const quantity = Joi.number().integer().min(0).max(100000000).required().messages({
   "number.base": "تعداد باید عدد باشد",
@@ -12,8 +13,12 @@ const createGoodsSchema = Joi.object({
     "any.required": "نام کالا الزامی است",
   }),
   quantity,
+  organization_id: id,
 }).required();
 
-const updateGoodsSchema = Joi.object({ quantity }).required();
+// تعدادی که به موجودی اضافه می‌شود
+const updateGoodsSchema = Joi.object({ quantity: count.required() }).required();
 
-module.exports = { createGoodsSchema, updateGoodsSchema };
+const listGoodsSchema = Joi.object({ organization_id: id, page, limit }).required();
+
+module.exports = { listGoodsSchema, createGoodsSchema, updateGoodsSchema };

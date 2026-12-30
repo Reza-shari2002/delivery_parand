@@ -107,7 +107,27 @@ async function recipientLookupController(req, res, next) {
 }
 
 
+async function addManualController(req, res, next) {
+  try {
+    const data = await Services.addRequestManually(req.body);
+    return res.status(201).json({ success: true, message: "عضو اضافه شد", data });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function disableReceiveController(req, res, next) {
+  try {
+    const data = await Services.disableReceive(req.body);
+    return res.status(200).json({ success: true, message: "دریافت بسته برای این شخص غیرفعال شد", data });
+  } catch (err) {
+    next(err);
+  }
+}
+
 module.exports = {
+  addManualController,
+  disableReceiveController,
   recipientLookupController,
   importRequestsController,listRequestsController  , markRequestAsDeliveredController
 };

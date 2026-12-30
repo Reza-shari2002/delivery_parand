@@ -18,7 +18,21 @@ async function getPackageService(id) {
   return pkg;
 }
 
+async function organizationPackageService(organizationId, { page, limit }) {
+  const data = await repo.organizationPackage(organizationId, { page, limit });
+  if (!data) throw new AppError("سازمان یافت نشد", 404);
+  return { ...data, page, limit, totalPages: Math.ceil(data.total / limit) };
+}
+
+async function myStockService(adminId, organizationId) {
+  const data = await repo.myStock(adminId, organizationId);
+  if (!data) throw new AppError("انبار یا سازمان یافت نشد", 404);
+  return data;
+}
+
 module.exports = {
+  organizationPackageService,
+  myStockService,
   createPackageService,
   increasePackageService,
   repackService,

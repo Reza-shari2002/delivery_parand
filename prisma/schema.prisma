@@ -34,7 +34,10 @@ model organizations {
   distribution_started  Boolean                 @default(false)
   daily_reports         daily_reports[]
   damage_reports        damage_reports[]
+  goods                 goods[]
+  goods_history         goods_history[]
   organization_managers organization_managers[]
+  package_history       package_history[]
   packages              packages[]
   products              products[]
   requests              requests[]
@@ -156,6 +159,7 @@ model requests {
   updated_at       DateTime?       @default(now()) @db.Timestamp(0)
   service_location String?         @db.VarChar(150)
   is_manager       Boolean         @default(false)
+  receive_package  Boolean         @default(true)
   deliveries       deliveries?
   organizations    organizations   @relation(fields: [organization_id], references: [id], onUpdate: NoAction, map: "requests_ibfk_1")
   users            users?          @relation(fields: [user_id], references: [id], onUpdate: NoAction, map: "requests_ibfk_2")
@@ -172,12 +176,18 @@ model requests {
 }
 
 model goods {
-  id            Int             @id @default(autoincrement())
-  name          String          @unique @db.VarChar(150)
-  quantity      Int             @default(0)
-  created_at    DateTime        @default(now()) @db.Timestamp(0)
-  updated_at    DateTime        @default(now()) @updatedAt @db.Timestamp(0)
-  package_items package_items[]
+  id              Int             @id @default(autoincrement())
+  name            String          @db.VarChar(150)
+  quantity        Int             @default(0)
+  created_at      DateTime        @default(now()) @db.Timestamp(0)
+  updated_at      DateTime        @default(now()) @updatedAt @db.Timestamp(0)
+  organization_id Int?
+  round           Int?
+  organizations   organizations?  @relation(fields: [organization_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  goods_history   goods_history[]
+  package_items   package_items[]
+
+  @@unique([organization_id, round, name])
 }
 
 model warehouses {
@@ -212,6 +222,7 @@ model packages {
   updated_at           DateTime               @default(now()) @updatedAt @db.Timestamp(0)
   aggregate_deliveries aggregate_deliveries[]
   deliveries           deliveries[]
+  package_history      package_history[]
   package_items        package_items[]
   organizations        organizations          @relation(fields: [organization_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   warehouses           warehouses             @relation(fields: [warehouse_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
@@ -339,6 +350,38 @@ model organization_managers {
   organizations   organizations @relation(fields: [organization_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@unique([organization_id, national_code])
+}
+
+model goods_history {
+  id              Int           @id @default(autoincrement())
+  goods_id        Int
+  goods_name      String        @db.VarChar(150)
+  organization_id Int
+  round           Int
+  quantity        Int
+  description     String        @db.Text
+  created_at      DateTime      @default(now()) @db.Timestamp(0)
+  goods           goods         @relation(fields: [goods_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  organizations   organizations @relation(fields: [organization_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([goods_id], map: "goods_history_goods_id_fkey")
+  @@index([organization_id, round])
+}
+
+model package_history {
+  id              Int           @id @default(autoincrement())
+  package_id      Int
+  package_name    String        @db.VarChar(150)
+  organization_id Int
+  round           Int
+  quantity        Int
+  description     String        @db.Text
+  created_at      DateTime      @default(now()) @db.Timestamp(0)
+  organizations   organizations @relation(fields: [organization_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  packages        packages      @relation(fields: [package_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([organization_id, round])
+  @@index([package_id], map: "package_history_package_id_fkey")
 }
 
 enum admins_role {

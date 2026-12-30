@@ -71,7 +71,7 @@ const changeRoundSchema = Joi.object({
     "object.missing": "حداقل یکی از mode یا current_round الزامی است",
   });
 
-const distributionSchema = Joi.object({ started: Joi.boolean().required() }).required();
+const distributionSchema = Joi.object({ started: Joi.boolean().valid(true).required() }).required();
 
 module.exports = {
   distributionSchema,

@@ -3,6 +3,7 @@ const AppError = require("../../config/AppErrore");
 const { runInTransaction, toAppError } = require("../../utils/transaction");
 const locks = require("../../utils/locks");
 const { calculatePacks, shortageText } = require("./packages.calculator");
+const { logGoods, logPackage } = require("../../utils/history");
 
 const summarySelect = {
   id: true,
@@ -26,47 +27,60 @@ async function assertCentralWarehouse(tx, warehouseId) {
   return warehouse;
 }
 
-// قفل کالاها و اطمینان از وجود همه آن‌ها
-async function lockItemsGoods(tx, items) {
+// قفل کالاها؛ همه باید متعلق به همان سازمان و دور باشند
+async function lockItemsGoods(tx, items, scope) {
   const goods = await locks.lockGoods(tx, items.map((i) => i.goods_id));
   if (goods.length !== items.length) throw new AppError("برخی کالاها یافت نشدند", 404);
+  if (scope && goods.some((g) => g.organization_id !== scope.organizationId || g.round !== scope.round)) {
+    throw new AppError("فقط کالاهای همین سازمان و دور قابل انتخاب هستند", 400);
+  }
   return goods;
 }
 
-// ساخت پک: کم کردن از کالا، اضافه به انبار، ثبت در تاریخچه شارژ
-async function buildPacks(tx, { packageId, warehouseId, items, goods, packCount }) {
+const report = (calc) =>
+  calc.sufficient ? "محصولات کافی" : `محصولات ناکافی - ${shortageText(calc.shortages)} کم است`;
+
+// ساخت پک: کم کردن از کالا، اضافه به انبار، ثبت در تاریخچه‌ها
+async function buildPacks(tx, { pkg, scope, warehouseId, items, goods, packCount, title }) {
   const calc = calculatePacks(items, goods, packCount);
   if (calc.built === 0) {
     throw new AppError(`موجودی برای ساخت حتی یک پک کافی نیست: ${shortageText(calc.shortages)}`, 400);
   }
 
   for (const item of items) {
-    await tx.goods.update({
+    const amount = item.quantity * calc.built;
+    const updated = await tx.goods.update({
       where: { id: item.goods_id },
-      data: { quantity: { decrement: item.quantity * calc.built } },
+      data: { quantity: { decrement: amount } },
     });
+    await logGoods(tx, { goods: updated, ...scope, quantity: -amount, description: "در اثر ساخت پک این تعداد کم شد" });
   }
 
-  await locks.addStock(tx, warehouseId, packageId, calc.built);
+  await locks.addStock(tx, warehouseId, pkg.id, calc.built);
   await tx.warehouse_charges.create({
-    data: { warehouse_id: warehouseId, package_id: packageId, quantity: calc.built },
+    data: { warehouse_id: warehouseId, package_id: pkg.id, quantity: calc.built },
   });
+  await logPackage(tx, { pkg, ...scope, quantity: calc.built, description: `${title} - ${report(calc)}` });
 
   return calc;
 }
 
-async function createPackage({ name, organization_id, warehouse_id, pack_count, items }) {
+async function createPackage({ name, organization_id, warehouse_id, items }) {
   return runInTransaction(async (tx) => {
     const org = await locks.lockOrganization(tx, organization_id);
     assertOrganization(org);
+    const scope = { organizationId: organization_id, round: org.current_round };
 
     const exists = await tx.packages.findFirst({
       where: { organization_id, round: org.current_round },
     });
     if (exists) throw new AppError("برای این سازمان و دور قبلاً پکیج ساخته شده است", 409);
 
+    const packCount = await tx.requests.count({ where: { organization_id, round: org.current_round } });
+    if (!packCount) throw new AppError("برای این سازمان و دور درخواستی ثبت نشده است", 400);
+
     await assertCentralWarehouse(tx, warehouse_id);
-    const goods = await lockItemsGoods(tx, items);
+    const goods = await lockItemsGoods(tx, items, scope);
 
     const pkg = await tx.packages.create({
       data: { name, organization_id, round: org.current_round, warehouse_id },
@@ -77,11 +91,7 @@ async function createPackage({ name, organization_id, warehouse_id, pack_count, 
     });
 
     const calculation = await buildPacks(tx, {
-      packageId: pkg.id,
-      warehouseId: warehouse_id,
-      items,
-      goods,
-      packCount: pack_count,
+      pkg, scope, warehouseId: warehouse_id, items, goods, packCount, title: "ساخت پک",
     });
 
     return { package: pkg, calculation };
@@ -121,11 +131,13 @@ async function increasePackage(packageId, packCount) {
     await locks.lockStock(tx, pkg.warehouse_id, packageId);
 
     const calculation = await buildPacks(tx, {
-      packageId,
+      pkg,
+      scope: { organizationId: pkg.organization_id, round: pkg.round },
       warehouseId: pkg.warehouse_id,
       items,
       goods,
       packCount,
+      title: "افزایش پک",
     });
 
     return { package_id: packageId, calculation };
@@ -174,17 +186,23 @@ async function repack(packageId, { name, organization_id, warehouse_id, pack_cou
     const allIds = [...new Set([...oldItems, ...items].map((i) => i.goods_id))];
     await locks.lockGoods(tx, allIds);
 
+    const oldScope = { organizationId: pkg.organization_id, round: pkg.round };
+    const scope = { organizationId: organization_id, round: target.current_round };
+
     if (released > 0) {
       for (const item of oldItems) {
-        await tx.goods.update({
+        const amount = item.quantity * released;
+        const returned = await tx.goods.update({
           where: { id: item.goods_id },
-          data: { quantity: { increment: item.quantity * released } },
+          data: { quantity: { increment: amount } },
         });
+        await logGoods(tx, { goods: returned, ...oldScope, quantity: amount, description: "در اثر باز شدن پک این تعداد برگشت" });
       }
       await locks.addStock(tx, pkg.warehouse_id, packageId, -released);
       await tx.warehouse_charges.create({
         data: { warehouse_id: pkg.warehouse_id, package_id: packageId, quantity: -released },
       });
+      await logPackage(tx, { pkg, ...oldScope, quantity: -released, description: "باز کردن پک برای تغییر اقلام" });
     }
     await tx.package_items.deleteMany({ where: { package_id: packageId } });
 
@@ -197,13 +215,15 @@ async function repack(packageId, { name, organization_id, warehouse_id, pack_cou
     await tx.package_items.createMany({
       data: items.map((i) => ({ package_id: packageId, goods_id: i.goods_id, quantity: i.quantity })),
     });
-    const goods = await lockItemsGoods(tx, items);
+    const goods = await lockItemsGoods(tx, items, scope);
     const calculation = await buildPacks(tx, {
-      packageId,
+      pkg: updated,
+      scope,
       warehouseId: warehouse_id,
       items,
       goods,
       packCount: pack_count,
+      title: "ساخت دوباره پک",
     });
 
     return { package: updated, released, calculation };
@@ -243,4 +263,52 @@ async function findDetail(id) {
   }
 }
 
-module.exports = { createPackage, increasePackage, repack, listPackages, findDetail };
+const itemsSelect = { select: { quantity: true, goods: { select: { id: true, name: true } } } };
+
+// پکیج و تاریخچه آن در دور فعلی سازمان
+async function organizationPackage(organizationId, { page, limit }) {
+  try {
+    const organization = await prisma.organizations.findUnique({
+      where: { id: organizationId },
+      select: { id: true, name: true, current_round: true },
+    });
+    if (!organization) return null;
+
+    const where = { organization_id: organizationId, round: organization.current_round };
+    const [pkg, total, history] = await Promise.all([
+      prisma.packages.findFirst({ where, select: { ...summarySelect, package_items: itemsSelect } }),
+      prisma.package_history.count({ where }),
+      prisma.package_history.findMany({ where, orderBy: { id: "desc" }, skip: (page - 1) * limit, take: limit }),
+    ]);
+    return { organization, package: pkg, history, total };
+  } catch (err) {
+    throw toAppError(err);
+  }
+}
+
+// موجودی پکیج دور فعلی سازمان در انبار خود انباردار
+async function myStock(adminId, organizationId) {
+  try {
+    const [warehouse, organization] = await Promise.all([
+      prisma.warehouses.findUnique({ where: { admin_id: adminId } }),
+      prisma.organizations.findUnique({ where: { id: organizationId } }),
+    ]);
+    if (!warehouse || !organization) return null;
+
+    const pkg = await prisma.packages.findFirst({
+      where: { organization_id: organizationId, round: organization.current_round },
+      select: { id: true, name: true, package_items: itemsSelect },
+    });
+    const stock = pkg
+      ? await prisma.warehouse_packages.findUnique({
+          where: { warehouse_id_package_id: { warehouse_id: warehouse.id, package_id: pkg.id } },
+        })
+      : null;
+
+    return { package: pkg, quantity: stock?.quantity ?? 0 };
+  } catch (err) {
+    throw toAppError(err);
+  }
+}
+
+module.exports = { organizationPackage, myStock, createPackage, increasePackage, repack, listPackages, findDetail };

@@ -49,7 +49,27 @@ async function getPackageController(req, res, next) {
   }
 }
 
+async function organizationPackageController(req, res, next) {
+  try {
+    const data = await Services.organizationPackageService(req.params.id, req.queries);
+    return res.status(200).json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function myStockController(req, res, next) {
+  try {
+    const data = await Services.myStockService(req.user.id, req.params.id);
+    return res.status(200).json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+}
+
 module.exports = {
+  organizationPackageController,
+  myStockController,
   createPackageController,
   increasePackageController,
   repackController,

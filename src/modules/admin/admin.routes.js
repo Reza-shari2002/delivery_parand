@@ -22,6 +22,7 @@ router.use("/organizations", organizationsRouter);
 
 router.use("/reports",reportsRouter);
 
+router.use("/requests", require("../requests/requests.admin.routes"));
 router.use("/goods", require("../goods/goods.routes"));
 router.use("/warehouses", require("../warehouses/warehouses.routes"));
 router.use("/packages", require("../packages/packages.routes"));

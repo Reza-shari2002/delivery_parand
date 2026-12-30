@@ -45,7 +45,7 @@ async function addStock(tx, warehouseId, packageId, delta) {
 }
 
 async function lockGoods(tx, ids) {
-  return tx.$queryRaw`SELECT id, name, quantity FROM goods
+  return tx.$queryRaw`SELECT id, name, quantity, organization_id, round FROM goods
     WHERE id IN (${Prisma.join(ids)}) ORDER BY id FOR UPDATE`;
 }
 

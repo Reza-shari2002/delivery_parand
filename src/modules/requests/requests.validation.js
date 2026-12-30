@@ -1,3 +1,4 @@
+const { normalizeDigits } = require("../../utils/text");
 const Joi = require("joi");
 
 
@@ -94,7 +95,36 @@ const markAsDeliveredSchema = Joi.object({
 });
 
 
+const trimmed = (max) => Joi.string().trim().max(max);
+// ارقام فارسی و عربی به انگلیسی
+const digits = (pattern, label) =>
+  Joi.string()
+    .custom((value) => normalizeDigits(value.trim()))
+    .pattern(pattern)
+    .required()
+    .messages({ "string.pattern.base": `${label} نامعتبر است` });
+
+const organizationId = Joi.number().integer().positive().required();
+
+const manualRequestSchema = Joi.object({
+  organization_id: organizationId,
+  personnel_code: digits(/^\d{1,100}$/, "شماره پرسنلی"),
+  first_name: trimmed(20).required(),
+  last_name: trimmed(20).required(),
+  service_location: trimmed(150).allow("", null).empty("").default(null),
+  contractor: trimmed(100).allow("", null).empty("").default(null),
+  phone: digits(/^09\d{9}$/, "شماره موبایل"),
+  national_code: digits(/^\d{10}$/, "کد ملی"),
+}).required();
+
+const disableReceiveSchema = Joi.object({
+  organization_id: organizationId,
+  national_code: digits(/^\d{10}$/, "کد ملی"),
+}).required();
+
 module.exports = {
+  manualRequestSchema,
+  disableReceiveSchema,
   recipientLookupSchema: eligibilitySchema,
   eligibilitySchema, services_query_schema, members_query_schema, requestsParamsSchema, listRequestsQuerySchema, markAsDeliveredSchema
 };
